@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Life Changer" />
+  <meta name="theme-color" content="#050514" />
+  <title>Life Changer — 225 Day Transformation</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700&family=DM+Sans:wght@300;400;600;700&display=swap" rel="stylesheet" />
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: #050514; overflow-x: hidden; }
+    #root { min-height: 100vh; }
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #ffffff20; border-radius: 4px; }
+    @keyframes spin    { to { transform: rotate(360deg); } }
+    @keyframes fall    { to { transform: translateY(110vh) rotate(720deg); opacity: 0; } }
+    @keyframes popIn   { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    @keyframes fadeUp  { from { transform: translateY(14px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+    input[type=range] { -webkit-appearance: none; appearance: none; height: 4px; border-radius: 2px; outline: none; cursor: pointer; }
+    input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 20px; height: 20px; border-radius: 50%; cursor: pointer; border: 2px solid #050514; }
+    input[type=time] { color-scheme: dark; }
+    input[type=time]::-webkit-calendar-picker-indicator { filter: invert(1) opacity(0.5); cursor: pointer; }
+    input[type=text], input[type=time] { -webkit-appearance: none; }
+  </style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useCallback } = React;
+
+const TOTAL_LEVELS   = 15;
+const STORAGE_KEY    = "lc_progress_v4";
+const CONFIG_KEY     = "lc_configs_v4";
+
+const BASE_THEMES = [
+  { name:"The Awakening",     color:"#FF6B6B", icon:"🌱" },
+  { name:"The Stirring",      color:"#FF8E53", icon:"🔥" },
+  { name:"The Rising",        color:"#FFA726", icon:"🌄" },
+  { name:"The Clearing",      color:"#FFCC02", icon:"⚡" },
+  { name:"The Grounding",     color:"#A8E063", icon:"🌿" },
+  { name:"The Flow",          color:"#56E39F", icon:"💧" },
+  { name:"The Discipline",    color:"#11C5CF", icon:"🧊" },
+  { name:"The Focus",         color:"#29B6F6", icon:"🎯" },
+  { name:"The Mastery",       color:"#5C6BC0", icon:"🔮" },
+  { name:"The Clarity",       color:"#7E57C2", icon:"💎" },
+  { name:"The Balance",       color:"#AB47BC", icon:"⚖️" },
+  { name:"The Transcendence", color:"#EC407A", icon:"🦋" },
+  { name:"The Warrior",       color:"#D4AF37", icon:"⚔️" },
+  { name:"The Sage",          color:"#F5E27A", icon:"🌟" },
+  { name:"The Transformed",   color:"#FFFFFF", icon:"👑" },
+];
+
+const CAT_COLORS = { sleep:"#8B9FE8", yoga:"#56E39F", study:"#FFA726", health:"#EC407A" };
+const DEFAULT_PROGRESS = { currentLevel:1, currentDay:1, tasks:{}, completedLevels:[] };
+
+/* ── Helpers ── */
+function makeDefaultConfigs() {
+  const c = {};
+  for (let lv = 1; lv <= TOTAL_LEVELS; lv++) {
+    const i = lv - 1;
+    const sm = ((- i * 15) + 14400) % 1440;
+    const wm = 9 * 60 - i * 15;
+    c[lv] = {
+      name: BASE_THEMES[i].name,
+      icon: BASE_THEMES[i].icon,
+      color: BASE_THEMES[i].color,
+      sleepH: Math.floor(sm/60), sleepM: sm%60,
+      wakeH:  Math.floor(wm/60), wakeM:  wm%60,
+      yogaMins:  15 + i*5,
+      studyMins: 15 + i*5,
+      studySessions: 4,
+      walkMins:  15 + i*5,
+      days: 15,
+    };
+  }
+  return c;
+}
+
+function fmt12(h, m) {
+  const ap = h >= 12 ? "PM" : "AM";
+  return `${h%12||12}:${m.toString().padStart(2,"0")} ${ap}`;
+}
+function toHHMM(h, m) { return `${h.toString().padStart(2,"0")}:${m.toString().padStart(2,"0")}`; }
+function fromHHMM(s) { const [h,m]=s.split(":").map(Number); return {h:isNaN(h)?0:h, m:isNaN(m)?0:m}; }
+
+function buildTasks(cfg) {
+  const rows = [
+    {id:"sleep", icon:"🌙", label:"Sleep by",      value:fmt12(cfg.sleepH,cfg.sleepM), cat:"sleep"},
+    {id:"wake",  icon:"🌅", label:"Wake up by",     value:fmt12(cfg.wakeH, cfg.wakeM),  cat:"sleep"},
+    {id:"yoga",  icon:"🧘", label:"Yoga",           value:`${cfg.yogaMins} min`,         cat:"yoga"},
+  ];
+  for (let s = 1; s <= cfg.studySessions; s++)
+    rows.push({id:`s${s}`, icon:"📖", label:`Study — Session ${s}`, value:`${cfg.studyMins} min`, cat:"study"});
+  rows.push({id:"walk", icon:"🚶", label:"Walk", value:`${cfg.walkMins} min`, cat:"health"});
+  return rows;
+}
+
+/* ── Confetti ── */
+function Confetti({ active, color }) {
+  if (!active) return null;
+  return (
+    <div style={{position:"fixed",inset:0,pointerEvents:"none",zIndex:999,overflow:"hidden"}}>
+      {Array.from({length:40},(_,i)=>(
+        <div key={i} style={{position:"absolute",left:`${(i/40)*100}%`,top:"-12px",width:8,height:8,
+          borderRadius:i%3===0?"50%":2,
+          background:[color,"#FFD700","#fff","#FF6B6B","#56E39F"][i%5],
+          animation:`fall ${1.2+(i%5)*.25}s ease-in ${(i%7)*.07}s forwards`}} />
+      ))}
+    </div>
+  );
+}
+
+/* ── Slider ── */
+function SliderRow({ label, value, min, max, step=5, color, onChange }) {
+  const pct = ((value-min)/(max-min))*100;
+  return (
+    <div style={{marginBottom:16}}>
+      <div style={{display:"flex",justifyContent:"space-between",marginBottom:6}}>
+        <span style={{fontSize:12,color:"#ffffff80"}}>{label}</span>
+        <span style={{fontSize:13,fontWeight:700,color}}>{value} min</span>
+      </div>
+      <input type="range" min={min} max={max} step={step} value={value}
+        onChange={e=>onChange(+e.target.value)}
+        style={{width:"100%",background:`linear-gradient(90deg,${color} ${pct}%,#ffffff18 0%)`}} />
+      <style>{`input[type=range]::-webkit-slider-thumb{background:${color};}`}</style>
+      <div style={{display:"flex",justifyContent:"space-between",marginTop:2}}>
+        <span style={{fontSize:9,color:"#ffffff25"}}>{min}m</span>
+        <span style={{fontSize:9,color:"#ffffff25"}}>{max}m</span>
+      </div>
+    </div>
+  );
+}
+
+/* ── Level Editor Sheet ── */
+function EditorSheet({ lv, cfg, onSave, onClose }) {
+  const col = cfg.color;
+  const [d, setD] = useState({...cfg});
+  const set = (k,v) => setD(p=>({...p,[k]:v}));
+
+  const totalActive = d.yogaMins + d.studyMins * d.studySessions + d.walkMins;
+
+  return (
+    <div style={{position:"fixed",inset:0,zIndex:200,background:"#000000cc",backdropFilter:"blur(6px)",display:"flex",alignItems:"flex-end"}}
+      onClick={e=>e.target===e.currentTarget&&onClose()}>
+      <div style={{width:"100%",maxWidth:480,margin:"0 auto",background:"#0c0c22",
+        borderRadius:"20px 20px 0 0",border:`1px solid ${col}44`,borderBottom:"none",
+        maxHeight:"92vh",overflowY:"auto",animation:"slideUp .3s ease"}}>
+
+        {/* Handle bar */}
+        <div style={{display:"flex",justifyContent:"center",padding:"10px 0 0"}}>
+          <div style={{width:40,height:4,background:"#ffffff20",borderRadius:2}} />
+        </div>
+
+        {/* Header */}
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"12px 18px 10px"}}>
+          <div>
+            <div style={{fontSize:9,color:col,letterSpacing:1.5,fontWeight:700,textTransform:"uppercase"}}>Editing Level {lv}</div>
+            <div style={{fontSize:17,fontWeight:700,fontFamily:"'Cinzel',serif",color:"#fff"}}>{d.name}</div>
+          </div>
+          <button onClick={onClose} style={{background:"#ffffff15",border:"none",borderRadius:8,width:32,height:32,color:"#fff",fontSize:16,cursor:"pointer"}}>✕</button>
+        </div>
+
+        <div style={{padding:"4px 18px 0"}}>
+
+          {/* Live preview bar */}
+          <div style={{background:col+"14",border:`1px solid ${col}33`,borderRadius:10,padding:"10px 12px",marginBottom:16,fontSize:11,color:"#ffffff70",lineHeight:1.8}}>
+            <span style={{color:col,fontWeight:700}}>PREVIEW · </span>
+            💤 {fmt12(d.sleepH,d.sleepM)} → ☀️ {fmt12(d.wakeH,d.wakeM)} &nbsp;|&nbsp;
+            🧘 {d.yogaMins}m · 📖 {d.studyMins}×{d.studySessions} · 🚶 {d.walkMins}m<br/>
+            ⏱ <b style={{color:col}}>{totalActive} min</b> active/day · <b style={{color:col}}>{d.days} days</b>
+          </div>
+
+          {/* Name */}
+          <label style={{fontSize:10,color:"#ffffff50",letterSpacing:1,display:"block",marginBottom:5,textTransform:"uppercase"}}>Level Name</label>
+          <input value={d.name} onChange={e=>set("name",e.target.value)}
+            style={{width:"100%",background:"#ffffff0a",border:`1px solid ${col}44`,borderRadius:8,padding:"9px 12px",color:"#fff",fontSize:13,fontFamily:"'DM Sans',sans-serif",outline:"none",marginBottom:12}} />
+
+          {/* Icon */}
+          <label style={{fontSize:10,color:"#ffffff50",letterSpacing:1,display:"block",marginBottom:5,textTransform:"uppercase"}}>Icon (emoji)</label>
+          <input value={d.icon} onChange={e=>set("icon",e.target.value)}
+            style={{width:"100%",background:"#ffffff0a",border:`1px solid ${col}44`,borderRadius:8,padding:"9px 12px",color:"#fff",fontSize:22,textAlign:"center",outline:"none",marginBottom:16}} />
+
+          {/* Times */}
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:16}}>
+            <div>
+              <label style={{fontSize:10,color:"#8B9FE8",letterSpacing:1,display:"block",marginBottom:5,fontWeight:700}}>🌙 SLEEP TIME</label>
+              <input type="time" value={toHHMM(d.sleepH,d.sleepM)}
+                onChange={e=>{const{h,m}=fromHHMM(e.target.value);set("sleepH",h);set("sleepM",m);}}
+                style={{width:"100%",background:"#ffffff0a",border:"1px solid #8B9FE844",borderRadius:8,padding:"9px 10px",color:"#8B9FE8",fontSize:14,fontWeight:700,outline:"none"}} />
+            </div>
+            <div>
+              <label style={{fontSize:10,color:"#8B9FE8",letterSpacing:1,display:"block",marginBottom:5,fontWeight:700}}>🌅 WAKE TIME</label>
+              <input type="time" value={toHHMM(d.wakeH,d.wakeM)}
+                onChange={e=>{const{h,m}=fromHHMM(e.target.value);set("wakeH",h);set("wakeM",m);}}
+                style={{width:"100%",background:"#ffffff0a",border:"1px solid #8B9FE844",borderRadius:8,padding:"9px 10px",color:"#8B9FE8",fontSize:14,fontWeight:700,outline:"none"}} />
+            </div>
+          </div>
+
+          {/* Sliders */}
+          <SliderRow label="🧘 Yoga" value={d.yogaMins}  min={5} max={180} color="#56E39F" onChange={v=>set("yogaMins",v)} />
+          <SliderRow label="📖 Study per session" value={d.studyMins} min={5} max={180} color="#FFA726" onChange={v=>set("studyMins",v)} />
+          <SliderRow label="🚶 Walk" value={d.walkMins}  min={5} max={180} color="#EC407A" onChange={v=>set("walkMins",v)} />
+
+          {/* Study sessions */}
+          <label style={{fontSize:10,color:"#ffffff50",letterSpacing:1,display:"block",marginBottom:8,textTransform:"uppercase"}}>📚 Study Sessions</label>
+          <div style={{display:"flex",gap:8,marginBottom:16}}>
+            {[1,2,3,4,5,6].map(n=>(
+              <button key={n} onClick={()=>set("studySessions",n)} style={{
+                flex:1,padding:"9px 0",borderRadius:8,border:"none",cursor:"pointer",
+                background:d.studySessions===n?"#FFA726":"#ffffff10",
+                color:d.studySessions===n?"#000":"#ffffff60",
+                fontWeight:700,fontSize:14,fontFamily:"'DM Sans',sans-serif",transition:"all .15s",
+              }}>{n}</button>
+            ))}
+          </div>
+
+          {/* Days */}
+          <label style={{fontSize:10,color:"#ffffff50",letterSpacing:1,display:"block",marginBottom:8,textTransform:"uppercase"}}>📅 Level Duration (days)</label>
+          <div style={{display:"flex",gap:8,marginBottom:22}}>
+            {[7,10,14,15,21,30].map(n=>(
+              <button key={n} onClick={()=>set("days",n)} style={{
+                flex:1,padding:"9px 0",borderRadius:8,border:"none",cursor:"pointer",
+                background:d.days===n?col:"#ffffff10",
+                color:d.days===n?"#000":"#ffffff60",
+                fontWeight:700,fontSize:12,fontFamily:"'DM Sans',sans-serif",transition:"all .15s",
+              }}>{n}d</button>
+            ))}
+          </div>
+
+          {/* Save */}
+          <button onClick={()=>onSave(d)} style={{
+            width:"100%",padding:"15px",border:"none",borderRadius:12,
+            background:`linear-gradient(135deg,${col},${col}bb)`,
+            color:"#000",fontSize:15,fontWeight:700,fontFamily:"'DM Sans',sans-serif",
+            cursor:"pointer",boxShadow:`0 4px 20px ${col}44`,marginBottom:6,
+          }}>💾 Save Level {lv}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── App ── */
+function App() {
+  const [view, setView]       = useState("today");
+  const [prog, setProg]       = useState(null);
+  const [cfgs, setCfgs]       = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [celebrating, setCelebrating] = useState(false);
+  const [justDone, setJustDone]       = useState(false);
+  const [editing, setEditing] = useState(null);
+
+  useEffect(() => {
+    try {
+      const rp = localStorage.getItem(STORAGE_KEY);
+      const rc = localStorage.getItem(CONFIG_KEY);
+      setProg(rp ? JSON.parse(rp) : {...DEFAULT_PROGRESS});
+      setCfgs(rc ? JSON.parse(rc) : makeDefaultConfigs());
+    } catch {
+      setProg({...DEFAULT_PROGRESS});
+      setCfgs(makeDefaultConfigs());
+    }
+    setLoading(false);
+  }, []);
+
+  const saveProg = s => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch {} };
+  const saveCfgs = c => { try { localStorage.setItem(CONFIG_KEY,  JSON.stringify(c)); } catch {} };
+
+  if (loading || !prog || !cfgs) return (
+    <div style={{background:"#050514",height:"100vh",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center"}}>
+      <div style={{fontSize:48,color:"#D4AF37",animation:"spin 2s linear infinite"}}>✦</div>
+      <p style={{color:"#D4AF37",fontFamily:"'Cinzel',serif",marginTop:16,letterSpacing:2}}>Awakening…</p>
+    </div>
+  );
+
+  const { currentLevel: lv, currentDay: day } = prog;
+  const cfg     = cfgs[lv];
+  const accent  = cfg.color;
+  const tasks   = buildTasks(cfg);
+  const dayKey  = `L${lv}_D${day}`;
+  const checked = prog.tasks?.[dayKey] || {};
+  const doneN   = tasks.filter(t=>checked[t.id]).length;
+  const allDone = doneN === tasks.length;
+  const lvDays  = cfg.days || 15;
+  const lvlPct  = ((day-1)/lvDays)*100;
+  const totalPoss = Object.values(cfgs).reduce((a,c)=>a+(c.days||15),0);
+  const doneTotal = Object.keys(cfgs).slice(0,lv-1).reduce((a,k)=>a+(cfgs[k]?.days||15),0) + (day-1);
+  const overallPct = Math.round((doneTotal/totalPoss)*100);
+
+  const toggle = id => {
+    const ns={...prog,tasks:{...prog.tasks,[dayKey]:{...checked,[id]:!checked[id]}}};
+    setProg(ns); saveProg(ns);
+  };
+
+  const completeDay = () => {
+    if (!allDone) return;
+    let nl=lv, nd=day+1, cl=[...(prog.completedLevels||[])];
+    if (nd>lvDays) { cl.push(nl); nl=Math.min(nl+1,TOTAL_LEVELS); nd=1; setCelebrating(true); setTimeout(()=>setCelebrating(false),3500); }
+    setJustDone(true); setTimeout(()=>setJustDone(false),2000);
+    const ns={...prog,currentLevel:nl,currentDay:nd,completedLevels:cl};
+    setProg(ns); saveProg(ns);
+  };
+
+  const saveLevel = (lvNum, newCfg) => {
+    const nc={...cfgs,[lvNum]:{...cfgs[lvNum],...newCfg}};
+    setCfgs(nc); saveCfgs(nc); setEditing(null);
+  };
+
+  const card = (ex={}) => ({background:"#ffffff08",border:`1px solid ${accent}44`,borderRadius:14,padding:14,backdropFilter:"blur(8px)",...ex});
+
+  return (
+    <div style={{background:"#050514",minHeight:"100vh",fontFamily:"'DM Sans',sans-serif",color:"#fff",overflowX:"hidden"}}>
+      <Confetti active={celebrating} color={accent} />
+      {editing && <EditorSheet lv={editing} cfg={cfgs[editing]} onSave={c=>saveLevel(editing,c)} onClose={()=>setEditing(null)} />}
+
+      {/* Ambient */}
+      <div style={{position:"fixed",inset:0,background:"radial-gradient(ellipse at 15% 50%,#1a1a3e 0%,transparent 60%),radial-gradient(ellipse at 85% 15%,#0d1b3e 0%,transparent 55%)",pointerEvents:"none",zIndex:0}} />
+
+      {/* Header */}
+      <header style={{position:"relative",zIndex:1,display:"flex",justifyContent:"space-between",alignItems:"center",padding:"20px 16px 12px"}}>
+        <div style={{display:"flex",alignItems:"center",gap:10}}>
+          <span style={{fontSize:26}}>{cfg.icon}</span>
+          <div>
+            <div style={{display:"inline-block",fontSize:9,fontWeight:700,letterSpacing:2,padding:"3px 8px",borderRadius:4,fontFamily:"'Cinzel',serif",background:accent+"22",border:`1px solid ${accent}66`,color:accent,marginBottom:3}}>
+              LEVEL {lv} · DAY {day}/{lvDays}
+            </div>
+            <div style={{fontSize:17,fontWeight:700,fontFamily:"'Cinzel',serif",color:accent,letterSpacing:.3}}>{cfg.name}</div>
+          </div>
+        </div>
+        <div style={{textAlign:"center",fontFamily:"'Cinzel',serif"}}>
+          <div style={{fontSize:22,fontWeight:700,color:"#D4AF37",lineHeight:1}}>{overallPct}%</div>
+          <div style={{fontSize:9,color:"#ffffff60",letterSpacing:1,marginTop:2}}>JOURNEY</div>
+        </div>
+      </header>
+
+      {/* Top bar */}
+      <div style={{height:3,background:"#ffffff10",position:"relative",zIndex:1}}>
+        <div style={{height:"100%",width:`${overallPct}%`,background:`linear-gradient(90deg,${accent},${accent}88)`,transition:"width .6s",borderRadius:2}} />
+      </div>
+
+      {/* Tabs */}
+      <nav style={{display:"flex",borderBottom:"1px solid #ffffff15",position:"sticky",top:0,background:"#050514ee",backdropFilter:"blur(14px)",zIndex:10}}>
+        {[["today","☀️ Today"],["journey","🗺 Journey"],["edit","✏️ Edit"],["stats","📊 Stats"]].map(([id,lbl])=>(
+          <button key={id} onClick={()=>setView(id)} style={{
+            flex:1,padding:"11px 2px",background:"none",border:"none",
+            borderBottom:view===id?`2px solid ${accent}`:"2px solid transparent",
+            color:view===id?accent:"#ffffff50",
+            fontSize:11,fontFamily:"'DM Sans',sans-serif",fontWeight:600,cursor:"pointer",letterSpacing:.2,transition:"color .2s",
+          }}>{lbl}</button>
+        ))}
+      </nav>
+
+      <main style={{padding:"16px 14px 80px",position:"relative",zIndex:1,maxWidth:480,margin:"0 auto"}}>
+
+        {/* TODAY */}
+        {view==="today" && (
+          <div style={{animation:"fadeUp .35s ease"}}>
+            <div style={card()}>
+              <div style={{fontSize:10,fontWeight:700,letterSpacing:1.5,textTransform:"uppercase",color:"#ffffff50",fontFamily:"'Cinzel',serif"}}>Today's Schedule</div>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginTop:10}}>
+                {[["🌙","Sleep",fmt12(cfg.sleepH,cfg.sleepM)],["🌅","Wake",fmt12(cfg.wakeH,cfg.wakeM)],
+                  ["🧘","Yoga",`${cfg.yogaMins} min`],["📖","Session",`${cfg.studyMins} min`],
+                  ["🚶","Walk",`${cfg.walkMins} min`],["⏱","Total Study",`${cfg.studyMins*cfg.studySessions} min`],
+                ].map(([ico,lbl,val])=>(
+                  <div key={lbl} style={{display:"flex",alignItems:"center",gap:8,padding:"8px 10px",borderRadius:8,background:accent+"10",border:`1px solid ${accent}20`}}>
+                    <span style={{fontSize:15}}>{ico}</span>
+                    <div>
+                      <div style={{fontSize:9,color:"#ffffff55",textTransform:"uppercase",letterSpacing:.8}}>{lbl}</div>
+                      <div style={{fontSize:13,color:accent,fontWeight:700}}>{val}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div style={{display:"flex",justifyContent:"space-between",margin:"14px 0 4px"}}>
+              <span style={{fontSize:11,color:"#ffffff60"}}>Level progress</span>
+              <span style={{fontSize:11,color:accent}}>{day-1}/{lvDays} days</span>
+            </div>
+            <div style={{height:4,background:"#ffffff10",borderRadius:2}}>
+              <div style={{height:"100%",width:`${lvlPct}%`,background:accent,borderRadius:2,transition:"width .5s"}} />
+            </div>
+
+            <div style={{...card(),marginTop:14}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                <div style={{fontSize:10,fontWeight:700,letterSpacing:1.5,textTransform:"uppercase",color:"#ffffff50",fontFamily:"'Cinzel',serif"}}>Tasks</div>
+                <div style={{fontSize:11,color:accent}}>{doneN}/{tasks.length} done</div>
+              </div>
+              <div style={{marginTop:10,display:"flex",flexDirection:"column",gap:8}}>
+                {tasks.map(t=>{
+                  const done=!!checked[t.id], cc=CAT_COLORS[t.cat];
+                  return (
+                    <div key={t.id} onClick={()=>toggle(t.id)} style={{
+                      display:"flex",alignItems:"center",gap:10,padding:"11px 12px",borderRadius:10,cursor:"pointer",
+                      background:done?cc+"18":"#ffffff07",border:`1px solid ${done?cc+"66":"#ffffff12"}`,transition:"all .2s",userSelect:"none",
+                    }}>
+                      <div style={{width:22,height:22,borderRadius:6,flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center",
+                        background:done?cc:"transparent",border:`2px solid ${done?cc:"#ffffff30"}`,
+                        boxShadow:done?`0 0 10px ${cc}88`:"none",transition:"all .2s"}}>
+                        {done && <span style={{fontSize:12,color:"#000",fontWeight:900}}>✓</span>}
+                      </div>
+                      <span style={{fontSize:18}}>{t.icon}</span>
+                      <div style={{flex:1}}>
+                        <div style={{fontSize:13,color:done?"#fff":"#ffffff80",fontWeight:done?600:400}}>{t.label}</div>
+                        <div style={{fontSize:11,color:cc}}>{t.value}</div>
+                      </div>
+                      {done && <span style={{fontSize:14,animation:"popIn .3s ease"}}>✨</span>}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <button onClick={completeDay} disabled={!allDone} style={{
+              width:"100%",marginTop:14,padding:"16px",border:"none",borderRadius:14,
+              fontSize:15,fontWeight:700,fontFamily:"'DM Sans',sans-serif",letterSpacing:.4,
+              background:allDone?`linear-gradient(135deg,${accent},${accent}99)`:"#ffffff12",
+              color:allDone?"#000":"#ffffff35",
+              boxShadow:allDone?`0 4px 24px ${accent}44`:"none",
+              cursor:allDone?"pointer":"not-allowed",transition:"all .3s",
+            }}>
+              {justDone?"✅ Day Completed!":allDone?`🎯 Mark Day ${day} Complete`:`Complete ${tasks.length-doneN} more task${tasks.length-doneN!==1?"s":""}`}
+            </button>
+
+            {celebrating && (
+              <div style={{marginTop:12,padding:14,borderRadius:12,textAlign:"center",fontSize:13,fontWeight:600,animation:"popIn .4s ease",background:accent+"18",border:`2px solid ${accent}`,color:accent}}>
+                🎉 Level {lv>1?lv-1:1} Complete! Welcome to Level {lv} — {cfg.name}!
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* JOURNEY */}
+        {view==="journey" && (
+          <div style={{animation:"fadeUp .35s ease"}}>
+            <div style={{color:"#ffffff40",fontSize:11,textAlign:"center",marginBottom:16,letterSpacing:1.5,textTransform:"uppercase"}}>Your Full Transformation</div>
+            {Array.from({length:TOTAL_LEVELS},(_,i)=>{
+              const lvn=i+1, lc=cfgs[lvn], col=lc.color;
+              const isCur=lvn===lv, isDone=(prog.completedLevels||[]).includes(lvn), isLocked=lvn>lv;
+              return (
+                <div key={lvn} style={{border:`1px solid ${isCur?col:isDone?col+"55":"#ffffff15"}`,borderRadius:12,padding:14,marginBottom:10,
+                  background:isCur?col+"14":isDone?col+"08":"#ffffff04",opacity:isLocked?.4:1}}>
+                  <div style={{display:"flex",alignItems:"center",gap:10}}>
+                    <div style={{width:44,height:44,borderRadius:"50%",flexShrink:0,
+                      background:(isDone||isCur)?col+"2a":"#ffffff0a",border:`2px solid ${isDone||isCur?col:"#ffffff18"}`,
+                      display:"flex",alignItems:"center",justifyContent:"center",fontSize:20,
+                      boxShadow:isCur?`0 0 16px ${col}55`:"none"}}>
+                      {isDone?"✅":isLocked?"🔒":lc.icon}
+                    </div>
+                    <div style={{flex:1}}>
+                      <div style={{display:"flex",alignItems:"center",gap:5,marginBottom:2}}>
+                        <span style={{fontSize:9,color:col,fontWeight:700,letterSpacing:1.2,textTransform:"uppercase"}}>Level {lvn}</span>
+                        {isCur && <span style={{fontSize:9,background:col,color:"#000",borderRadius:3,padding:"1px 5px",fontWeight:700}}>NOW</span>}
+                        {isDone && <span style={{fontSize:9,background:"#56E39F18",color:"#56E39F",borderRadius:3,padding:"1px 5px"}}>DONE</span>}
+                      </div>
+                      <div style={{fontSize:14,color:"#fff",fontWeight:600}}>{lc.name}</div>
+                      <div style={{fontSize:10,color:"#ffffff55",marginTop:3,lineHeight:1.7}}>
+                        💤{fmt12(lc.sleepH,lc.sleepM)} · ☀️{fmt12(lc.wakeH,lc.wakeM)}<br/>
+                        🧘{lc.yogaMins}m · 📖{lc.studyMins}×{lc.studySessions} · 🚶{lc.walkMins}m · {lc.days}d
+                      </div>
+                    </div>
+                    {isCur && <div style={{textAlign:"right",minWidth:36}}><div style={{fontSize:20,fontWeight:700,color:col}}>{day-1}</div><div style={{fontSize:9,color:"#ffffff50"}}>/{lvDays}</div></div>}
+                  </div>
+                  {isCur && <div style={{height:4,background:"#ffffff10",borderRadius:2,marginTop:10}}><div style={{height:"100%",width:`${lvlPct}%`,background:col,borderRadius:2,transition:"width .5s"}} /></div>}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* EDIT */}
+        {view==="edit" && (
+          <div style={{animation:"fadeUp .35s ease"}}>
+            <div style={{background:"#D4AF3712",border:"1px solid #D4AF3733",borderRadius:12,padding:"12px 14px",marginBottom:16,display:"flex",gap:10,alignItems:"flex-start"}}>
+              <span style={{fontSize:22}}>✏️</span>
+              <div style={{fontSize:12,color:"#ffffff80",lineHeight:1.8}}>
+                Tap any level to customize its <b style={{color:"#D4AF37"}}>name, icon, sleep/wake times, yoga, study, walk, sessions, and duration.</b> Changes save instantly.
+              </div>
+            </div>
+
+            {Array.from({length:TOTAL_LEVELS},(_,i)=>{
+              const lvn=i+1, lc=cfgs[lvn], col=lc.color;
+              const isCur=lvn===lv;
+              const def=makeDefaultConfigs()[lvn];
+              const changed=JSON.stringify({...lc})!==JSON.stringify(def);
+              return (
+                <div key={lvn} onClick={()=>setEditing(lvn)} style={{
+                  display:"flex",alignItems:"center",gap:12,
+                  border:`1px solid ${isCur?col+"66":"#ffffff15"}`,borderRadius:12,
+                  padding:"12px 14px",marginBottom:10,
+                  background:isCur?col+"10":"#ffffff05",cursor:"pointer",transition:"all .2s",
+                }}>
+                  <div style={{width:42,height:42,borderRadius:"50%",flexShrink:0,background:col+"20",border:`2px solid ${col}55`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20}}>
+                    {lc.icon}
+                  </div>
+                  <div style={{flex:1}}>
+                    <div style={{display:"flex",alignItems:"center",gap:5,marginBottom:1}}>
+                      <span style={{fontSize:9,color:col,fontWeight:700,letterSpacing:1,textTransform:"uppercase"}}>Lv {lvn}</span>
+                      {isCur && <span style={{fontSize:9,background:col,color:"#000",borderRadius:3,padding:"1px 5px",fontWeight:700}}>ACTIVE</span>}
+                      {changed && <span style={{fontSize:9,background:"#56E39F18",color:"#56E39F",borderRadius:3,padding:"1px 5px"}}>CUSTOM</span>}
+                    </div>
+                    <div style={{fontSize:13,color:"#fff",fontWeight:600}}>{lc.name}</div>
+                    <div style={{fontSize:10,color:"#ffffff50",marginTop:2}}>
+                      {fmt12(lc.sleepH,lc.sleepM)} → {fmt12(lc.wakeH,lc.wakeM)} · 🧘{lc.yogaMins}m · 📖{lc.studyMins}×{lc.studySessions} · 🚶{lc.walkMins}m · {lc.days}d
+                    </div>
+                  </div>
+                  <span style={{fontSize:20,color:"#ffffff40"}}>›</span>
+                </div>
+              );
+            })}
+
+            <button onClick={()=>{if(confirm("Reset ALL level settings to defaults?")){const c=makeDefaultConfigs();setCfgs(c);saveCfgs(c);}}}
+              style={{width:"100%",padding:"12px",background:"#ff444412",border:"1px solid #ff444430",borderRadius:10,color:"#ff7777",fontSize:12,fontFamily:"'DM Sans',sans-serif",cursor:"pointer",marginTop:4}}>
+              🔄 Reset All Levels to Default
+            </button>
+          </div>
+        )}
+
+        {/* STATS */}
+        {view==="stats" && (
+          <div style={{animation:"fadeUp .35s ease"}}>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:14}}>
+              {[["🏆","Level",`${lv}/15`],["📅","Day",`${day}/${lvDays}`],["🌍","Days Done",doneTotal],["💯","Journey",`${overallPct}%`],
+                ["🧘","Yoga",`${cfg.yogaMins}m`],["📖","Study",`${cfg.studyMins*cfg.studySessions}m`],["🚶","Walk",`${cfg.walkMins}m`],["✅","Cleared",(prog.completedLevels||[]).length],
+              ].map(([ico,lbl,val])=>(
+                <div key={lbl} style={{background:"#ffffff08",border:`1px solid ${accent}30`,borderRadius:12,padding:"14px 10px",textAlign:"center",display:"flex",flexDirection:"column",alignItems:"center",gap:4}}>
+                  <div style={{fontSize:24}}>{ico}</div>
+                  <div style={{fontSize:18,fontWeight:700,color:accent}}>{val}</div>
+                  <div style={{fontSize:10,color:"#ffffff50",textTransform:"uppercase",letterSpacing:.8}}>{lbl}</div>
+                </div>
+              ))}
+            </div>
+
+            <div style={{background:"#D4AF3712",border:"1px solid #D4AF3744",borderRadius:14,padding:14,marginBottom:10}}>
+              <div style={{fontSize:10,fontWeight:700,letterSpacing:1.5,textTransform:"uppercase",color:"#D4AF37",fontFamily:"'Cinzel',serif",marginBottom:8}}>✨ Level 15 Goal</div>
+              {(()=>{const l=cfgs[15];return(<div style={{color:"#ffffff70",fontSize:12,lineHeight:1.9}}>
+                <div>🌙 {fmt12(l.sleepH,l.sleepM)} · ☀️ {fmt12(l.wakeH,l.wakeM)}</div>
+                <div>🧘 {l.yogaMins}m · 📖 {l.studyMins}×{l.studySessions}={l.studyMins*l.studySessions}m · 🚶 {l.walkMins}m</div>
+              </div>);})()}
+            </div>
+
+            <button onClick={()=>{if(confirm("Reset all progress?")){const s={...DEFAULT_PROGRESS};setProg(s);saveProg(s);}}}
+              style={{width:"100%",padding:"12px",background:"#ff444412",border:"1px solid #ff444430",borderRadius:10,color:"#ff7777",fontSize:13,fontFamily:"'DM Sans',sans-serif",cursor:"pointer"}}>
+              🗑 Reset Progress
+            </button>
+          </div>
+        )}
+
+      </main>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
